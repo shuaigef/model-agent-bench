@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Weather Cards — iOS 18</title>
+<style>
+  /* ===== Reset & Base ===== */
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --card-radius: 28px;
+    --card-width: 280px;
+    --card-height: 420px;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text',
+                 'Helvetica Neue', Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0a0a0f;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ===== Ambient Background ===== */
+  .bg-orb {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(120px);
+    opacity: 0.35;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .bg-orb.o1 { width: 600px; height: 600px; background: #ff9500; top: -20%; left: -10%; animation: drift 20s ease-in-out infinite; }
+  .bg-orb.o2 { width: 500px; height: 500px; background: #0a84ff; bottom: -15%; right: -5%; animation: drift 24s ease-in-out infinite reverse; }
+  .bg-orb.o3 { width: 400px; height: 400px; background: #bf5af2; top: 50%; left: 50%; transform: translate(-50%, -50%); animation: drift 18s ease-in-out infinite; }
+
+  @keyframes drift {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    33% { transform: translate(30px, -20px) scale(1.05); }
+    66% { transform: translate(-20px, 15px) scale(0.95); }
+  }
+
+  /* ===== Container ===== */
+  .cards-container {
+    display: flex;
+    gap: 28px;
+    z-index: 1;
+    padding: 40px;
+  }
+
+  /* ===== Card Shell ===== */
+  .weather-card {
+    position: relative;
+    width: var(--card-width);
+    height: var(--card-height);
+    border-radius: var(--card-radius);
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.5s cubic-bezier(0.23, 1, 0.32, 1),
+                box-shadow 0.5s cubic-bezier(0.23, 1, 0.32, 1);
+    will-change: transform;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.35),
+                inset 0 1px 0 rgba(255,255,255,0.1);
+  }
+
+  .weather-card:hover {
+    transform: translateY(-12px) scale(1.03);
+    box-shadow: 0 24px 64px rgba(0,0,0,0.5),
+                inset 0 1px 0 rgba(255,255,255,0.15);
+  }
+
+  .weather-card:active {
+    transform: translateY(-4px) scale(0.98);
+    transition-duration: 0.15s;
+  }
+
+  /* ===== Card Background Gradient ===== */
+  .card-bg {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    transition: filter 0.5s ease;
+  }
+
+  .weather-card:hover .card-bg { filter: brightness(1.1) saturate(1.15); }
+
+  /* Sunny */
+  .card-sunny .card-bg {
+    background: linear-gradient(165deg, #ff9f0a 0%, #ff6723 35%, #ff453a 70%, #d63384 100%);
+  }
+  /* Windy */
+  .card-windy .card-bg {
+    background: linear-gradient(165deg, #64d2ff 0%, #0a84ff 40%, #5e5ce6 75%, #bf5af2 100%);
+  }
+  /* Rain */
+  .card-rain .card-bg {
+    background: linear-gradient(165deg, #6e7a8a 0%, #3a4456 35%, #1c2636 70%, #0d1520 100%);
+  }
+  /* Snow */
+  .card-snow .card-bg {
+    background: linear-gradient(165deg, #e5e5ea 0%, #b0c4de 35%, #8e9ebf 70%, #6b7fa8 100%);
+  }
+
+  /* ===== Frosted Glass Overlay ===== */
+  .card-frost {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: rgba(255,255,255,0.04);
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+    transition: backdrop-filter 0.5s ease, -webkit-backdrop-filter 0.5s ease;
+  }
+
+  .weather-card:hover .card-frost {
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+  }
+
+  /* ===== Weather Animation Layer ===== */
+  .weather-fx {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  /* --- Sunny FX --- */
+  .sun-core {
+    position: absolute;
+    width: 80px; height: 80px;
+    top: 38px; right: 30px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #fffbe6 0%, #ffe066 40%, #ffb800 100%);
+    box-shadow: 0 0 40px 10px rgba(255, 200, 0, 0.5),
+                0 0 80px 30px rgba(255, 160, 0, 0.25);
+    animation: sun-pulse 4s ease-in-out infinite;
+  }
+
+  @keyframes sun-pulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 40px 10px rgba(255,200,0,0.5), 0 0 80px 30px rgba(255,160,0,0.25); }
+    50% { transform: scale(1.1); box-shadow: 0 0 60px 15px rgba(255,200,0,0.6), 0 0 100px 40px rgba(255,160,0,0.35); }
+  }
+
+  .sun-ray {
+    position: absolute;
+    top: 38px; right: 30px;
+    width: 80px; height: 80px;
+    animation: sun-spin 25s linear infinite;
+  }
+
+  .sun-ray::before, .sun-ray::after {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 140px; height: 140px;
+    margin: -70px 0 0 -70px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    border-top-color: rgba(255,255,255,0.3);
+    border-right-color: rgba(255,255,255,0.1);
+  }
+
+  .sun-ray::after {
+    width: 120px; height: 120px;
+    margin: -60px 0 0 -60px;
+    border-top-color: rgba(255,230,100,0.25);
+    animation: sun-spin 8s linear infinite reverse;
+  }
+
+  @keyframes sun-spin { to { transform: rotate(360deg); } }
+
+  .sun-flare {
+    position: absolute;
+    top: 20px; right: 10px;
+    width: 120px; height: 120px;
+    background: radial-gradient(circle, rgba(255,255,255,0.15) 0%, transparent 70%);
+    animation: flare-pulse 3s ease-in-out infinite;
+  }
+
+  @keyframes flare-pulse {
+    0%, 100% { opacity: 0.5; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.2); }
+  }
+
+  /* --- Wind FX --- */
+  .wind-line {
+    position: absolute;
+    height: 2px;
+    border-radius: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent);
+    animation: wind-blow linear infinite;
+  }
+
+  .wind-line:nth-child(1) { top: 25%; left: -40%; width: 60%; animation-duration: 2.5s; animation-delay: 0s; }
+  .wind-line:nth-child(2) { top: 35%; left: -50%; width: 80%; animation-duration: 2s; animation-delay: 0.4s; height: 1.5px; }
+  .wind-line:nth-child(3) { top: 45%; left: -30%; width: 50%; animation-duration: 3s; animation-delay: 0.8s; }
+  .wind-line:nth-child(4) { top: 55%; left: -60%; width: 90%; animation-duration: 2.2s; animation-delay: 0.2s; height: 2.5px; }
+  .wind-line:nth-child(5) { top: 65%; left: -45%; width: 70%; animation-duration: 2.8s; animation-delay: 0.6s; height: 1px; }
+  .wind-line:nth-child(6) { top: 75%; left: -55%; width: 75%; animation-duration: 1.8s; animation-delay: 1s; }
+  .wind-line:nth-child(7) { top: 30%; left: -35%; width: 55%; animation-duration: 3.2s; animation-delay: 1.4s; height: 1px; }
+
+  @keyframes wind-blow {
+    0% { transform: translateX(0) scaleX(0.5); opacity: 0; }
+    20% { opacity: 1; transform: translateX(30%) scaleX(1); }
+    80% { opacity: 0.8; }
+    100% { transform: translateX(250%) scaleX(0.3); opacity: 0; }
+  }
+
+  .wind-leaf {
+    position: absolute;
+    width: 8px; height: 5px;
+    border-radius: 50%;
+    background: rgba(52, 199, 89, 0.6);
+    animation: leaf-fly linear infinite;
+  }
+
+  .wind-leaf:nth-child(8) { top: 30%; animation-duration: 3s; animation-delay: 0.5s; }
+  .wind-leaf:nth-child(9) { top: 50%; animation-duration: 2.5s; animation-delay: 1.2s; width: 6px; height: 4px; }
+  .wind-leaf:nth-child(10) { top: 70%; animation-duration: 3.5s; animation-delay: 0.8s; width: 10px; height: 6px; }
+
+  @keyframes leaf-fly {
+    0% { left: -5%; transform: translateX(0) rotate(0deg); opacity: 0; }
+    10% { opacity: 1; }
+    100% { left: 105%; transform: translateX(0) rotate(720deg); opacity: 0; }
+  }
+
+  /* --- Rain FX --- */
+  .rain-drop {
+    position: absolute;
+    width: 2px;
+    border-radius: 0 0 2px 2px;
+    background: linear-gradient(to bottom, transparent, rgba(150, 200, 255, 0.7));
+    animation: rain-fall linear infinite;
+  }
+
+  .rain-drop:nth-child(1)  { left: 10%; height: 20px; animation-duration: 0.6s; animation-delay: 0s; }
+  .rain-drop:nth-child(2)  { left: 20%; height: 16px; animation-duration: 0.55s; animation-delay: 0.15s; }
+  .rain-drop:nth-child(3)  { left: 30%; height: 22px; animation-duration: 0.5s; animation-delay: 0.3s; }
+  .rain-drop:nth-child(4)  { left: 40%; height: 18px; animation-duration: 0.65s; animation-delay: 0.1s; }
+  .rain-drop:nth-child(5)  { left: 50%; height: 24px; animation-duration: 0.45s; animation-delay: 0.25s; }
+  .rain-drop:nth-child(6)  { left: 60%; height: 16px; animation-duration: 0.7s; animation-delay: 0.05s; }
+  .rain-drop:nth-child(7)  { left: 70%; height: 20px; animation-duration: 0.5s; animation-delay: 0.35s; }
+  .rain-drop:nth-child(8)  { left: 80%; height: 18px; animation-duration: 0.6s; animation-delay: 0.2s; }
+  .rain-drop:nth-child(9)  { left: 15%; height: 14px; animation-duration: 0.55s; animation-delay: 0.4s; }
+  .rain-drop:nth-child(10) { left: 55%; height: 22px; animation-duration: 0.5s; animation-delay: 0.45s; }
+  .rain-drop:nth-child(11) { left: 75%; height: 16px; animation-duration: 0.65s; animation-delay: 0.12s; }
+  .rain-drop:nth-child(12) { left: 45%; height: 20px; animation-duration: 0.48s; animation-delay: 0.38s; }
+  .rain-drop:nth-child(13) { left: 85%; height: 14px; animation-duration: 0.58s; animation-delay: 0.22s; }
+  .rain-drop:nth-child(14) { left: 25%; height: 18px; animation-duration: 0.52s; animation-delay: 0.42s; }
+  .rain-drop:nth-child(15) { left: 65%; height: 24px; animation-duration: 0.46s; animation-delay: 0.08s; }
+
+  @keyframes rain-fall {
+    0% { top: -10%; opacity: 0; }
+    10% { opacity: 1; }
+    90% { opacity: 0.6; }
+    100% { top: 100%; opacity: 0; }
+  }
+
+  .rain-splash {
+    position: absolute;
+    bottom: 40px;
+    width: 100%;
+    height: 30px;
+    background: radial-gradient(ellipse at center, rgba(150,200,255,0.1) 0%, transparent 70%);
+    animation: splash-pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes splash-pulse {
+    0%, 100% { opacity: 0.3; }
+    50% { opacity: 0.8; }
+  }
+
+  .lightning {
+    position: absolute;
+    inset: 0;
+    background: rgba(200, 220, 255, 0);
+    z-index: 3;
+    animation: lightning-flash 6s ease-in-out infinite;
+  }
+
+  @keyframes lightning-flash {
+    0%, 100% { background: rgba(200,220,255,0); }
+    4% { background: rgba(200,220,255,0.25); }
+    6% { background: rgba(200,220,255,0); }
+    8% { background: rgba(200,220,255,0.15); }
+    10% { background: rgba(200,220,255,0); }
+  }
+
+  /* --- Snow FX --- */
+  .snowflake {
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.9);
+    animation: snow-fall linear infinite;
+  }
+
+  .snowflake:nth-child(1)  { left: 8%;  width: 6px; height: 6px; animation-duration: 5s;   animation-delay: 0s; }
+  .snowflake:nth-child(2)  { left: 18%; width: 4px; height: 4px; animation-duration: 6.5s; animation-delay: 0.5s; }
+  .snowflake:nth-child(3)  { left: 28%; width: 8px; height: 8px; animation-duration: 4.5s; animation-delay: 1s; }
+  .snowflake:nth-child(4)  { left: 38%; width: 5px; height: 5px; animation-duration: 7s;   animation-delay: 0.3s; }
+  .snowflake:nth-child(5)  { left: 48%; width: 7px; height: 7px; animation-duration: 5.5s; animation-delay: 0.8s; }
+  .snowflake:nth-child(6)  { left: 58%; width: 4px; height: 4px; animation-duration: 6s;   animation-delay: 1.5s; }
+  .snowflake:nth-child(7)  { left: 68%; width: 6px; height: 6px; animation-duration: 5s;   animation-delay: 0.2s; }
+  .snowflake:nth-child(8)  { left: 78%; width: 5px; height: 5px; animation-duration: 7.5s; animation-delay: 1.2s; }
+  .snowflake:nth-child(9)  { left: 88%; width: 4px; height: 4px; animation-duration: 5.5s; animation-delay: 0.7s; }
+  .snowflake:nth-child(10) { left: 15%; width: 3px; height: 3px; animation-duration: 8s;   animation-delay: 1.8s; }
+  .snowflake:nth-child(11) { left: 45%; width: 3px; height: 3px; animation-duration: 6.5s; animation-delay: 2s; }
+  .snowflake:nth-child(12) { left: 72%; width: 5px; height: 5px; animation-duration: 4.8s; animation-delay: 0.4s; }
+  .snowflake:nth-child(13) { left: 92%; width: 3px; height: 3px; animation-duration: 7s;   animation-delay: 1.6s; }
+  .snowflake:nth-child(14) { left: 33%; width: 6px; height: 6px; animation-duration: 5.2s; animation-delay: 0.9s; }
+  .snowflake:nth-child(15) { left: 55%; width: 4px; height: 4px; animation-duration: 6.2s; animation-delay: 1.3s; }
+
+  @keyframes snow-fall {
+    0% { top: -5%; transform: translateX(0) rotate(0deg); opacity: 0; }
+    10% { opacity: 1; }
+    100% { top: 105%; transform: translateX(30px) rotate(360deg); opacity: 0.3; }
+  }
+
+  .frost-overlay {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 30% 80%, rgba(200,220,255,0.08) 0%, transparent 60%),
+                radial-gradient(ellipse at 70% 20%, rgba(200,220,255,0.06) 0%, transparent 50%);
+    animation: frost-shimmer 8s ease-in-out infinite;
+  }
+
+  @keyframes frost-shimmer {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
+  }
+
+  /* ===== Card Content ===== */
+  .card-content {
+    position: relative;
+    z-index: 5;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 24px 22px;
+    color: #fff;
+  }
+
+  .card-snow .card-content { color: #2c3e50; }
+
+  .card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+
+  .location {
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    opacity: 0.85;
+  }
+
+  .weather-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 20px;
+    background: rgba(255,255,255,0.2);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    letter-spacing: 0.5px;
+  }
+
+  .card-snow .weather-badge {
+    background: rgba(0,0,0,0.1);
+    color: #3a4a6b;
+  }
+
+  .card-middle {
+    text-align: center;
+    padding: 10px 0;
+  }
+
+  .temp {
+    font-size: 72px;
+    font-weight: 200;
+    line-height: 1;
+    letter-spacing: -3px;
+  }
+
+  .temp sup {
+    font-size: 32px;
+    font-weight: 300;
+    vertical-align: super;
+    margin-left: -4px;
+  }
+
+  .weather-name {
+    font-size: 20px;
+    font-weight: 600;
+    margin-top: 6px;
+    letter-spacing: 1px;
+  }
+
+  .card-bottom {
+    display: flex;
+    justify-content: space-between;
+    padding-top: 16px;
+    border-top: 1px solid rgba(255,255,255,0.15);
+  }
+
+  .card-snow .card-bottom {
+    border-top-color: rgba(0,0,0,0.08);
+  }
+
+  .detail {
+    text-align: center;
+    flex: 1;
+  }
+
+  .detail-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    opacity: 0.6;
+    margin-bottom: 4px;
+  }
+
+  .detail-value {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  /* ===== Card Inner Border (iOS subtle) ===== */
+  .weather-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--card-radius);
+    border: 1px solid rgba(255,255,255,0.12);
+    z-index: 10;
+    pointer-events: none;
+    transition: border-color 0.5s ease;
+  }
+
+  .card-snow .weather-card::before,
+  .card-snow::before {
+    border-color: rgba(255,255,255,0.3);
+  }
+
+  .weather-card:hover::before {
+    border-color: rgba(255,255,255,0.25);
+  }
+
+  /* ===== Detail Panel (toggle on click) ===== */
+  .detail-panel {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    z-index: 12;
+    background: rgba(0,0,0,0.45);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-radius: 0 0 var(--card-radius) var(--card-radius);
+    padding: 20px 22px;
+    transform: translateY(100%);
+    opacity: 0;
+    transition: transform 0.5s cubic-bezier(0.23, 1, 0.32, 1),
+                opacity 0.4s ease;
+    color: #fff;
+  }
+
+  .weather-card.expanded .detail-panel {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  .detail-panel h4 {
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 12px;
+    opacity: 0.7;
+  }
+
+  .detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 16px;
+  }
+
+  .detail-grid .dg-item {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+
+  .dg-item span:first-child { opacity: 0.6; }
+  .dg-item span:last-child { font-weight: 600; }
+
+  /* ===== Card Entry Animation ===== */
+  .weather-card {
+    opacity: 0;
+    transform: translateY(40px);
+    animation: card-enter 0.8s cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  }
+
+  .weather-card:nth-child(1) { animation-delay: 0.1s; }
+  .weather-card:nth-child(2) { animation-delay: 0.25s; }
+  .weather-card:nth-child(3) { animation-delay: 0.4s; }
+  .weather-card:nth-child(4) { animation-delay: 0.55s; }
+
+  @keyframes card-enter {
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ===== Responsive ===== */
+  @media (max-width: 1280px) {
+    :root { --card-width: 240px; --card-height: 380px; }
+    .cards-container { gap: 20px; }
+    .temp { font-size: 60px; }
+  }
+
+  @media (max-width: 1080px) {
+    :root { --card-width: 220px; --card-height: 340px; }
+    .cards-container { gap: 16px; padding: 20px; }
+    .temp { font-size: 52px; }
+    .weather-name { font-size: 17px; }
+  }
+
+  @media (max-width: 900px) {
+    .cards-container { flex-wrap: wrap; justify-content: center; max-width: 560px; }
+    :root { --card-width: 260px; --card-height: 400px; }
+  }
+
+  /* ===== SF Symbol icons via SVG ===== */
+  .weather-icon {
+    width: 28px; height: 28px;
+    opacity: 0.9;
+  }
+</style>
+</head>
+<body>
+
+<!-- Ambient background orbs -->
+<div class="bg-orb o1"></div>
+<div class="bg-orb o2"></div>
+<div class="bg-orb o3"></div>
+
+<div class="cards-container">
+
+  <!-- ===== Sunny Card ===== -->
+  <div class="weather-card card-sunny" onclick="toggleCard(this)">
+    <div class="card-bg"></div>
+    <div class="card-frost"></div>
+    <div class="weather-fx">
+      <div class="sun-flare"></div>
+      <div class="sun-core"></div>
+      <div class="sun-ray"></div>
+    </div>
+    <div class="card-content">
+      <div class="card-top">
+        <div>
+          <div class="location">北京</div>
+          <div style="font-size:12px;opacity:0.6;margin-top:2px">今天 12:00</div>
+        </div>
+        <div class="weather-badge">晴</div>
+      </div>
+      <div class="card-middle">
+        <div class="temp">32<sup>°</sup></div>
+        <div class="weather-name">晴天</div>
+      </div>
+      <div class="card-bottom">
+        <div class="detail">
+          <div class="detail-label">湿度</div>
+          <div class="detail-value">35%</div>
+        </div>
+        <div class="detail">
+          <div class="detail-label">紫外线</div>
+          <div class="detail-value">极强</div>
+        </div>
+        <div class="detail">
+          <div class="detail-label">体感</div>
+          <div class="detail-value">35°</div>
+        </div>
+      </div>
+    </div>
+    <div class="detail-panel">
+      <h4>详细数据</h4>
+      <div class="detail-grid">
+        <div class="dg-item"><span>日出</span><span>05:32</span></div>
+        <div class="dg-item"><span>日落</span><span>19:45</span></div>
+        <div class="dg-item"><span>能见度</span><span>25 km</span></div>
+        <div class="dg-item"><span>气压</span><span>1012 hPa</span></div>
+        <div class="dg-item"><span>露点</span><span>14°</span></div>
+        <div class="dg-item"><span>云量</span><span>5%</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Windy Card ===== -->
+  <div class="weather-card card-windy" onclick="toggleCard(this)">
+    <div class="card-bg"></div>
+    <div class="card-frost"></div>
+    <div class="weather-fx">
+      <div class="wind-line"></div>
+      <div class="wind-line"></div>
+      <div class="wind-line"></div>
+      <div class="wind-line"></div>
+      <div class="wind-line"></div>
+      <div class="wind-line"></div>
+      <div class="wind-line"></div>
+      <div class="wind-leaf"></div>
+      <div class="wind-leaf"></div>
+      <div class="wind-leaf"></div>
+    </div>
+    <div class="card-content">
+      <div class="card-top">
+        <div>
+          <div class="location">上海</div>
+          <div style="font-size:12px;opacity:0.6;margin-top:2px">今天 12:00</div>
+        </div>
+        <div class="weather-badge">大风</div>
+      </div>
+      <div class="card-middle">
+        <div class="temp">18<sup>°</sup></div>
+        <div class="weather-name">大风</div>
+      </div>
+      <div class="card-bottom">
+        <div class="detail">
+          <div class="detail-label">风速</div>
+          <div class="detail-value">8级</div>
+        </div>
+        <div class="detail">
+          <div class="detail-label">风向</div>
+          <div class="detail-value">西北</div>
+        </div>
+        <div class="detail">
+          <div class="detail-label">阵风</div>
+          <div class="detail-value">10级</div>
+        </div>
+      </div>
+    </div>
+    <div class="detail-panel">
+      <h4>详细数据</h4>
+      <div class="detail-grid">
+        <div class="dg-item"><span>风速</span><span>62 km/h</span></div>
+        <div class="dg-item"><span>阵风</span><span>89 km/h</span></div>
+        <div class="dg-item"><span>能见度</span><span>12 km</span></div>
+        <div class="dg-item"><span>气压</span><span>1005 hPa</span></div>
+        <div class="dg-item"><span>湿度</span><span>55%</span></div>
+        <div class="dg-item"><span>云量</span><span>40%</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Rain Card ===== -->
+  <div class="weather-card card-rain" onclick="toggleCard(this)">
+    <div class="card-bg"></div>
+    <div class="card-frost"></div>
+    <div class="weather-fx">
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-drop"></div>
+      <div class="rain-splash"></div>
+      <div class="lightning"></div>
+    </div>
+    <div class="card-content">
+      <div class="card-top">
+        <div>
+          <div class="location">深圳</div>
+          <div style="font-size:12px;opacity:0.6;margin-top:2px">今天 12:00</div>
+        </div>
+        <div class="weather-badge">暴雨</div>
+      </div>
+      <div class="card-middle">
+        <div class="temp">22<sup>°</sup></div>
+        <div class="weather-name">暴雨</div>
+      </div>
+      <div class="card-bottom">
+        <div class="detail">
+          <div class="detail-label">降水</div>
+          <div class="detail-value">68mm</div>
+        </div>
+        <div class="detail">
+          <div class="detail-label">湿度</div>
+          <div class="detail-value">92%</div>
+        </div>
+        <div class="detail">
+          <div class="detail-label">能见度</div>
+          <div class="detail-value">2km</div>
+        </div>
+      </div>
+    </div>
+    <div class="detail-panel">
+      <h4>详细数据</h4>
+      <div class="detail-grid">
+        <div class="dg-item"><span>1h雨量</span><span>28 mm</span></div>
+        <div class="dg-item"><span>24h雨量</span><span>68 mm</span></div>
+        <div class="dg-item"><span>能见度</span><span>2 km</span></div>
+        <div class="dg-item"><span>气压</span><span>998 hPa</span></div>
+        <div class="dg-item"><span>露点</span><span>21°</span></div>
+        <div class="dg-item"><span>云量</span><span>95%</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Snow Card ===== -->
+  <div class="weather-card card-snow" onclick="toggleCard(this)">
+    <div class="card-bg"></div>
+    <div class="card-frost"></div>
+    <div class="weather-fx">
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="snowflake"></div>
+      <div class="frost-overlay"></div>
+    </div>
+    <div class="card-content">
+      <div class="card-top">
+        <div>
+          <div class="location">哈尔滨</div>
+          <div style="font-size:12px;opacity:0.5;margin-top:2px">今天 12:00</div>
+        </div>
+        <div class="weather-badge">暴雪</div>
+      </div>
+      <div class="card-middle">
+        <div class="temp">-12<sup>°</sup></div>
+        <div class="weather-name">暴雪</div>
+      </div>
+      <div class="card-bottom">
+        <div class="detail">
+          <div class="detail-label">降雪</div>
+          <div class="detail-value">15mm</div>
+        </div>
+        <div class="detail">
+          <div class="detail-label">湿度</div>
+          <div class="detail-value">88%</div>
+        </div>
+        <div class="detail">
+          <div class="detail-label">体感</div>
+          <div class="detail-value">-20°</div>
+        </div>
+      </div>
+    </div>
+    <div class="detail-panel" style="background:rgba(255,255,255,0.55);color:#2c3e50;">
+      <h4 style="color:#5a6a8a;">详细数据</h4>
+      <div class="detail-grid">
+        <div class="dg-item"><span>积雪深度</span><span>25 cm</span></div>
+        <div class="dg-item"><span>能见度</span><span>0.5 km</span></div>
+        <div class="dg-item"><span>气压</span><span>1025 hPa</span></div>
+        <div class="dg-item"><span>风速</span><span>5 级</span></div>
+        <div class="dg-item"><span>露点</span><span>-15°</span></div>
+        <div class="dg-item"><span>云量</span><span>100%</span></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // Toggle detail panel on click
+  function toggleCard(card) {
+    const wasExpanded = card.classList.contains('expanded');
+    // Close all cards first
+    document.querySelectorAll('.weather-card.expanded').forEach(c => c.classList.remove('expanded'));
+    // Toggle clicked card
+    if (!wasExpanded) card.classList.add('expanded');
+  }
+
+  // 3D tilt effect on mouse move
+  document.querySelectorAll('.weather-card').forEach(card => {
+    card.addEventListener('mousemove', e => {
+      if (card.classList.contains('expanded')) return;
+      const rect = card.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const centerX = rect.width / 2;
+      const centerY = rect.height / 2;
+      const rotateX = ((y - centerY) / centerY) * -8;
+      const rotateY = ((x - centerX) / centerX) * 8;
+      card.style.transform = `translateY(-12px) scale(1.03) perspective(800px) rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
+    });
+
+    card.addEventListener('mouseleave', () => {
+      card.style.transform = '';
+    });
+  });
+
+  // Close expanded cards when clicking outside
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.weather-card')) {
+      document.querySelectorAll('.weather-card.expanded').forEach(c => c.classList.remove('expanded'));
+    }
+  });
+</script>
+</body>
+</html>

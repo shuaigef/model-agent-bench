@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>天气卡片 - iOS 18 Style</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page-container">
+  <header class="page-header">
+    <div class="header-top">
+      <span class="location-icon">📍</span>
+      <span class="location">北京市</span>
+    </div>
+    <div class="header-date" id="currentDate"></div>
+  </header>
+
+  <div class="cards-container">
+    <!-- 晴天 -->
+    <div class="weather-card sunny" data-weather="sunny" onclick="toggleCard(this)">
+      <div class="card-bg"></div>
+      <div class="card-content">
+        <div class="weather-animation">
+          <div class="sun">
+            <div class="sun-core"></div>
+            <div class="sun-rays">
+              <div class="ray" style="--i:0"></div>
+              <div class="ray" style="--i:1"></div>
+              <div class="ray" style="--i:2"></div>
+              <div class="ray" style="--i:3"></div>
+              <div class="ray" style="--i:4"></div>
+              <div class="ray" style="--i:5"></div>
+              <div class="ray" style="--i:6"></div>
+              <div class="ray" style="--i:7"></div>
+            </div>
+          </div>
+          <div class="cloud-small cloud-float-1"></div>
+        </div>
+        <div class="weather-info">
+          <div class="temp-main">32°</div>
+          <div class="weather-label">晴天</div>
+          <div class="temp-range">
+            <span class="temp-high">最高 35°</span>
+            <span class="temp-divider">|</span>
+            <span class="temp-low">最低 24°</span>
+          </div>
+        </div>
+        <div class="card-detail">
+          <div class="detail-row"><span>体感温度</span><span>36°</span></div>
+          <div class="detail-row"><span>紫外线指数</span><span>极强</span></div>
+          <div class="detail-row"><span>湿度</span><span>28%</span></div>
+          <div class="detail-row"><span>日落时间</span><span>19:42</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 大风 -->
+    <div class="weather-card windy" data-weather="windy" onclick="toggleCard(this)">
+      <div class="card-bg"></div>
+      <div class="card-content">
+        <div class="weather-animation">
+          <div class="wind-group">
+            <div class="wind-line" style="--i:0"></div>
+            <div class="wind-line" style="--i:1"></div>
+            <div class="wind-line" style="--i:2"></div>
+            <div class="wind-line" style="--i:3"></div>
+            <div class="wind-line" style="--i:4"></div>
+          </div>
+          <div class="leaf leaf-1"></div>
+          <div class="leaf leaf-2"></div>
+          <div class="leaf leaf-3"></div>
+          <div class="cloud-small cloud-wind-1"></div>
+          <div class="cloud-small cloud-wind-2"></div>
+        </div>
+        <div class="weather-info">
+          <div class="temp-main">18°</div>
+          <div class="weather-label">大风</div>
+          <div class="temp-range">
+            <span class="temp-high">最高 21°</span>
+            <span class="temp-divider">|</span>
+            <span class="temp-low">最低 12°</span>
+          </div>
+        </div>
+        <div class="card-detail">
+          <div class="detail-row"><span>风速</span><span>8级</span></div>
+          <div class="detail-row"><span>风向</span><span>西北风</span></div>
+          <div class="detail-row"><span>阵风</span><span>10级</span></div>
+          <div class="detail-row"><span>气压</span><span>1008hPa</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 暴雨 -->
+    <div class="weather-card rainy" data-weather="rainy" onclick="toggleCard(this)">
+      <div class="card-bg"></div>
+      <div class="card-content">
+        <div class="weather-animation">
+          <div class="cloud-dark cloud-rain"></div>
+          <div class="rain-container">
+            <div class="raindrop" style="--i:0"></div>
+            <div class="raindrop" style="--i:1"></div>
+            <div class="raindrop" style="--i:2"></div>
+            <div class="raindrop" style="--i:3"></div>
+            <div class="raindrop" style="--i:4"></div>
+            <div class="raindrop" style="--i:5"></div>
+            <div class="raindrop" style="--i:6"></div>
+            <div class="raindrop" style="--i:7"></div>
+            <div class="raindrop" style="--i:8"></div>
+            <div class="raindrop" style="--i:9"></div>
+            <div class="raindrop" style="--i:10"></div>
+            <div class="raindrop" style="--i:11"></div>
+          </div>
+          <div class="lightning" id="lightning"></div>
+          <div class="splash-container">
+            <div class="splash" style="--i:0"></div>
+            <div class="splash" style="--i:1"></div>
+            <div class="splash" style="--i:2"></div>
+          </div>
+        </div>
+        <div class="weather-info">
+          <div class="temp-main">14°</div>
+          <div class="weather-label">暴雨</div>
+          <div class="temp-range">
+            <span class="temp-high">最高 16°</span>
+            <span class="temp-divider">|</span>
+            <span class="temp-low">最低 11°</span>
+          </div>
+        </div>
+        <div class="card-detail">
+          <div class="detail-row"><span>降水量</span><span>68mm</span></div>
+          <div class="detail-row"><span>降水概率</span><span>98%</span></div>
+          <div class="detail-row"><span>能见度</span><span>2km</span></div>
+          <div class="detail-row"><span>雷暴预警</span><span>橙色</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 暴雪 -->
+    <div class="weather-card snowy" data-weather="snowy" onclick="toggleCard(this)">
+      <div class="card-bg"></div>
+      <div class="card-content">
+        <div class="weather-animation">
+          <div class="cloud-snow"></div>
+          <div class="snow-container">
+            <div class="snowflake" style="--i:0"></div>
+            <div class="snowflake" style="--i:1"></div>
+            <div class="snowflake" style="--i:2"></div>
+            <div class="snowflake" style="--i:3"></div>
+            <div class="snowflake" style="--i:4"></div>
+            <div class="snowflake" style="--i:5"></div>
+            <div class="snowflake" style="--i:6"></div>
+            <div class="snowflake" style="--i:7"></div>
+            <div class="snowflake" style="--i:8"></div>
+            <div class="snowflake" style="--i:9"></div>
+            <div class="snowflake" style="--i:10"></div>
+            <div class="snowflake" style="--i:11"></div>
+          </div>
+          <div class="snow-ground"></div>
+        </div>
+        <div class="weather-info">
+          <div class="temp-main">-8°</div>
+          <div class="weather-label">暴雪</div>
+          <div class="temp-range">
+            <span class="temp-high">最高 -3°</span>
+            <span class="temp-divider">|</span>
+            <span class="temp-low">最低 -12°</span>
+          </div>
+        </div>
+        <div class="card-detail">
+          <div class="detail-row"><span>降雪量</span><span>24mm</span></div>
+          <div class="detail-row"><span>积雪深度</span><span>18cm</span></div>
+          <div class="detail-row"><span>能见度</span><span>500m</span></div>
+          <div class="detail-row"><span>暴雪预警</span><span>红色</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>

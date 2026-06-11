@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3x3 Rubik's Cube</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #1a1a2e; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  .ui-panel {
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 12px; z-index: 10;
+  }
+  .ui-panel button {
+    padding: 10px 24px; border: none; border-radius: 8px; cursor: pointer;
+    font-size: 14px; font-weight: 600; color: #fff; transition: all 0.2s;
+    backdrop-filter: blur(8px); background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+  .ui-panel button:hover { background: rgba(255,255,255,0.25); transform: translateY(-1px); }
+  .ui-panel button:active { transform: translateY(0); }
+  .hint {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    color: rgba(255,255,255,0.45); font-size: 13px; z-index: 10;
+    pointer-events: none;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="ui-panel">
+  <button id="btnScramble">Scramble</button>
+  <button id="btnReset">Reset</button>
+</div>
+<div class="hint">Left-drag: Rotate Layer | Right-drag: Orbit View</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   内嵌 Tween 动画引擎（避免外部 CDN 加载失败风险）
+============================================================ */
+const TweenManager = (() => {
+  const tweens = [];
+
+  class Tw {
+    constructor(obj) {
+      this._obj = obj;
+      this._from = {};
+      this._to = {};
+      this._dur = 300;
+      this._ease = t => 1 - Math.pow(1 - t, 3); // easeOutCubic
+      this._onUpdate = null;
+      this._onComplete = null;
+      this._start = 0;
+      this._active = false;
+    }
+    to(props, dur) { this._to = props; this._dur = dur; return this; }
+    easing(fn) { this._ease = fn; return this; }
+    onUpdate(fn) { this._onUpdate = fn; return this; }
+    onComplete(fn) { this._onComplete = fn; return this; }
+    start() {
+      this._from = {};
+      for (const k in this._to) this._from[k] = this._obj[k];
+      this._start = performance.now();
+      this._active = true;
+      tweens.push(this);
+      return this;
+    }
+    _tick(now) {
+      if (!this._active) return true;
+      let t = Math.min((now - this._start) / this._dur, 1);
+      const e = this._ease(t);
+      for (const k in this._to) {
+        this._obj[k] = this._from[k] + (this._to[k] - this._from[k]) * e;
+      }
+      if (this._onUpdate) this._onUpdate();
+      if (t >= 1) {
+        this._active = false;
+        if (this._onComplete) this._onComplete();
+        return true; // done
+      }
+      return false;
+    }
+  }
+
+  return {
+    create: obj => new Tw(obj),
+    update: () => {
+      const now = performance.now();
+      for (let i = tweens.length - 1; i >= 0; i--) {
+        if (tweens[i]._tick(now)) tweens.splice(i, 1);
+      }
+    }
+  };
+})();
+
+/* ============================================================
+   全局常量与状态
+============================================================ */
+const CUBIE_SIZE = 1;
+const GAP = 0.06;
+const STEP = CUBIE_SIZE + GAP;    // 步长 = 尺寸 + 间隙
+const EPS = 0.3;                   // 层级筛选阈值
+const SNAP_SPEED = 300;            // 磁吸动画时长(ms)
+const SCRAMBLE_SPEED = 120;        // 打乱动画时长(ms)
+
+// 标准魔方六面颜色
+const FACE_COLORS = {
+  R: '#C41E3A', L: '#FF5800', U: '#FFFFFF',
+  D: '#FFD500', F: '#009E60', B: '#0051BA'
+};
+
+let cubies = [];
+let isAnimating = false;
+
+/* ============================================================
+   场景初始化
+============================================================ */
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(5, 4, 6);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x1a1a2e);
+document.body.appendChild(renderer.domElement);
+
+// 轨道控制器：右键旋转视角
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.minDistance = 4;
+controls.maxDistance = 15;
+
+/* ============================================================
+   光影环境
+============================================================ */
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+dirLight.position.set(5, 8, 6);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(1024, 1024);
+dirLight.shadow.camera.near = 0.5;
+dirLight.shadow.camera.far = 30;
+dirLight.shadow.camera.left = -6;
+dirLight.shadow.camera.right = 6;
+dirLight.shadow.camera.top = 6;
+dirLight.shadow.camera.bottom = -6;
+scene.add(dirLight);
+
+const fillLight = new THREE.DirectionalLight(0xffffff, 0.3);
+fillLight.position.set(-3, 2, -4);
+scene.add(fillLight);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(20, 20),
+  new THREE.ShadowMaterial({ opacity: 0.15 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -3;
+ground.receiveShadow = true;
+scene.add(ground);
+
+/* ============================================================
+   Canvas 程序化生成贴纸纹理
+   - 黑色塑料底 + 圆角贴纸 + 高光渐变
+============================================================ */
+function createStickerTexture(color) {
+  const size = 256;
+  const cvs = document.createElement('canvas');
+  cvs.width = cvs.height = size;
+  const ctx = cvs.getContext('2d');
+
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(0, 0, size, size);
+
+  const pad = 16, rad = 24;
+  const x = pad, y = pad, w = size - 2 * pad, h = size - 2 * pad;
+
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+
+  ctx.fillStyle = color;
+  ctx.fill();
+
+  const grad = ctx.createLinearGradient(x, y, x + w * 0.6, y + h * 0.6);
+  grad.addColorStop(0, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.05)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/* ============================================================
+   创建 27 个 Cubie
+   每个方块的 6 面根据空间位置决定贴纸颜色
+============================================================ */
+function createCubies() {
+  cubies.forEach(c => scene.remove(c));
+  cubies = [];
+
+  const textures = {};
+  for (const [key, color] of Object.entries(FACE_COLORS)) {
+    textures[key] = createStickerTexture(color);
+  }
+  const blackTex = createStickerTexture('#1a1a1a');
+
+  for (let x = -1; x <= 1; x++) {
+    for (let y = -1; y <= 1; y++) {
+      for (let z = -1; z <= 1; z++) {
+        const mats = [
+          new THREE.MeshStandardMaterial({ map: x === 1  ? textures.R : blackTex, roughness: 0.3, metalness: 0.0 }),
+          new THREE.MeshStandardMaterial({ map: x === -1 ? textures.L : blackTex, roughness: 0.3, metalness: 0.0 }),
+          new THREE.MeshStandardMaterial({ map: y === 1  ? textures.U : blackTex, roughness: 0.3, metalness: 0.0 }),
+          new THREE.MeshStandardMaterial({ map: y === -1 ? textures.D : blackTex, roughness: 0.3, metalness: 0.0 }),
+          new THREE.MeshStandardMaterial({ map: z === 1  ? textures.F : blackTex, roughness: 0.3, metalness: 0.0 }),
+          new THREE.MeshStandardMaterial({ map: z === -1 ? textures.B : blackTex, roughness: 0.3, metalness: 0.0 }),
+        ];
+
+        const geom = new THREE.BoxGeometry(CUBIE_SIZE, CUBIE_SIZE, CUBIE_SIZE);
+        const mesh = new THREE.Mesh(geom, mats);
+        mesh.position.set(x * STEP, y * STEP, z * STEP);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+
+        scene.add(mesh);
+        cubies.push(mesh);
+      }
+    }
+  }
+}
+
+/* ============================================================
+   核心旋转逻辑 - Pivot 变换机制
+
+   原理：
+   1. 创建临时 Pivot 轴心对象
+   2. 使用 pivot.attach(cubie) 将方块挂载到 Pivot
+      attach() 自动计算世界矩阵变换，保持方块世界位置不变
+   3. 旋转 Pivot，所有子方块随之旋转
+   4. 动画结束后使用 scene.attach(cubie) 将方块放回场景
+      同样自动计算变换，避免手动处理四元数乘法
+============================================================ */
+function rotateLayer(axis, layer, angle, duration = SNAP_SPEED) {
+  return new Promise(resolve => {
+    if (isAnimating) { resolve(); return; }
+    isAnimating = true;
+
+    // 动态层级筛选：根据世界坐标判断哪些方块属于当前层
+    const layerCubies = cubies.filter(c => {
+      const pos = new THREE.Vector3();
+      c.getWorldPosition(pos);
+      return Math.abs(pos[axis] - layer * STEP) < EPS;
+    });
+
+    if (layerCubies.length === 0) { isAnimating = false; resolve(); return; }
+
+    const pivot = new THREE.Object3D();
+    scene.add(pivot);
+    layerCubies.forEach(c => pivot.attach(c));
+
+    const target = { angle: 0 };
+    TweenManager.create(target)
+      .to({ angle }, duration)
+      .onUpdate(() => { pivot.rotation[axis] = target.angle; })
+      .onComplete(() => {
+        layerCubies.forEach(c => scene.attach(c));
+        scene.remove(pivot);
+        cleanCoords();
+        isAnimating = false;
+        resolve();
+      })
+      .start();
+  });
+}
+
+/* ============================================================
+   坐标清洗
+   每次旋转结束后对所有方块的位置和旋转取整，
+   消除浮点数累积误差，防止魔方"散架"
+============================================================ */
+function cleanCoords() {
+  cubies.forEach(c => {
+    c.position.x = Math.round(c.position.x / STEP) * STEP;
+    c.position.y = Math.round(c.position.y / STEP) * STEP;
+    c.position.z = Math.round(c.position.z / STEP) * STEP;
+
+    const snap90 = v => Math.round(v / (Math.PI / 2)) * (Math.PI / 2);
+    c.rotation.x = snap90(c.rotation.x);
+    c.rotation.y = snap90(c.rotation.y);
+    c.rotation.z = snap90(c.rotation.z);
+
+    c.quaternion.normalize();
+    const m = new THREE.Matrix4().makeRotationFromQuaternion(c.quaternion);
+    const e = m.elements;
+    for (let i = 0; i < 16; i++) e[i] = Math.round(e[i]);
+    c.quaternion.setFromRotationMatrix(m);
+  });
+}
+
+/* ============================================================
+   手势交互系统 - 基于投影向量的手势识别
+
+   核心算法：
+   1. 射线检测获取点击方块的表面法线
+   2. 根据法线锁定两个潜在旋转轴
+      例如：点击前面(z+)，潜在轴为 X 或 Y
+   3. 将 3D 轴向量投影到 2D 屏幕空间
+   4. 计算鼠标滑动 2D 向量与两个投影向量的点积
+   5. 选择匹配度最高的轴作为旋转轴
+   6. 通过叉乘修正方向，确保视觉一致性
+============================================================ */
+const raycaster = new THREE.Raycaster();
+
+let dragState = null;
+
+function getNDC(e) {
+  return new THREE.Vector2(
+    (e.clientX / innerWidth) * 2 - 1,
+    -(e.clientY / innerHeight) * 2 + 1
+  );
+}
+
+/* 将 3D 世界向量投影到 2D 屏幕空间 */
+function projectToScreen(worldVec) {
+  const v = worldVec.clone().project(camera);
+  return new THREE.Vector2(v.x, v.y);
+}
+
+/* 根据面法线确定潜在的两个旋转轴 */
+function getPotentialAxes(normal) {
+  const ax = Math.abs(normal.x), ay = Math.abs(normal.y), az = Math.abs(normal.z);
+  const max = Math.max(ax, ay, az);
+  if (max === az) return ['x', 'y'];
+  if (max === ax) return ['y', 'z'];
+  return ['x', 'z'];
+}
+
+/* 获取点击面的法线（世界坐标，量化到坐标轴） */
+function getFaceNormal(intersect) {
+  const normal = intersect.face.normal.clone();
+  normal.transformDirection(intersect.object.matrixWorld);
+  const ax = Math.abs(normal.x), ay = Math.abs(normal.y), az = Math.abs(normal.z);
+  if (ax >= ay && ax >= az) normal.set(Math.sign(normal.x), 0, 0);
+  else if (ay >= ax && ay >= az) normal.set(0, Math.sign(normal.y), 0);
+  else normal.set(0, 0, Math.sign(normal.z));
+  return normal;
+}
+
+/* 获取方块所在层索引 */
+function getLayerIndex(cubie, axis) {
+  const pos = new THREE.Vector3();
+  cubie.getWorldPosition(pos);
+  return Math.round(pos[axis] / STEP);
+}
+
+/* 计算切线方向：rotAxis × faceNormal
+   切线方向是在面上"正旋转对应的运动方向"
+   将切线投影到屏幕后与拖拽向量点积，直接得到带符号角度，无需额外 sign 修正 */
+function computeTangent(rotAxis, faceNormal) {
+  const axisVec = new THREE.Vector3();
+  axisVec[rotAxis] = 1;
+  return new THREE.Vector3().crossVectors(axisVec, faceNormal).normalize();
+}
+
+/* 鼠标按下 */
+function onPointerDown(e) {
+  if (e.button !== 0 || isAnimating) return;
+
+  const ndc = getNDC(e);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(cubies);
+  if (hits.length === 0) return;
+
+  const normal = getFaceNormal(hits[0]);
+  const hitCubie = hits[0].object;
+
+  dragState = {
+    hitCubie,
+    normal,
+    startX: e.clientX,
+    startY: e.clientY,
+    decided: false,
+    pivot: null,
+    layerCubies: null,
+    rotAxis: null,
+    layerIdx: null,
+    tangent: null,
+    currentAngle: 0
+  };
+
+  controls.enabled = false;
+}
+
+/* 鼠标移动 */
+function onPointerMove(e) {
+  if (!dragState || isAnimating) return;
+
+  const dx = e.clientX - dragState.startX;
+  const dy = e.clientY - dragState.startY;
+
+  if (!dragState.decided) {
+    if (Math.sqrt(dx * dx + dy * dy) < 15) return;
+
+    /* === 手势投影算法核心 === */
+    const axes = getPotentialAxes(dragState.normal);
+
+    // 将两个候选 3D 轴投影到 2D 屏幕空间
+    const origin = projectToScreen(new THREE.Vector3(0, 0, 0));
+    const proj = {};
+    for (const ax of axes) {
+      const axisVec = new THREE.Vector3();
+      axisVec[ax] = 1;
+      const screenPt = projectToScreen(axisVec);
+      proj[ax] = new THREE.Vector2().subVectors(screenPt, origin).normalize();
+    }
+
+    // 鼠标 2D 滑动向量
+    const drag2D = new THREE.Vector2(dx, -dy).normalize();
+
+    // 旋转轴垂直于拖拽方向：拖拽方向是切线，旋转轴与之正交
+    // 选择投影与拖拽方向最不匹配（最垂直）的轴作为旋转轴
+    let rotAxis = axes[0], minDot = 1;
+    for (const ax of axes) {
+      const dot = Math.abs(drag2D.dot(proj[ax]));
+      if (dot < minDot) { minDot = dot; rotAxis = ax; }
+    }
+    const layerIdx = getLayerIndex(dragState.hitCubie, rotAxis);
+
+    // 切线方向：rotAxis × faceNormal，代表正旋转时面上的运动方向
+    const tangent = computeTangent(rotAxis, dragState.normal);
+
+    const layerCubies = cubies.filter(c => {
+      const pos = new THREE.Vector3();
+      c.getWorldPosition(pos);
+      return Math.abs(pos[rotAxis] - layerIdx * STEP) < EPS;
+    });
+
+    const pivot = new THREE.Object3D();
+    scene.add(pivot);
+    layerCubies.forEach(c => pivot.attach(c));
+
+    dragState.decided = true;
+    dragState.pivot = pivot;
+    dragState.layerCubies = layerCubies;
+    dragState.rotAxis = rotAxis;
+    dragState.layerIdx = layerIdx;
+    dragState.tangent = tangent;
+  }
+
+  // 实时跟手：将鼠标像素位移映射为旋转角度
+  if (dragState.decided && dragState.pivot) {
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+
+    // 将切线向量投影到屏幕空间
+    // 切线方向 = 正旋转时面上的运动方向，投影后与拖拽向量点积直接得带符号角度
+    const origin = projectToScreen(new THREE.Vector3(0, 0, 0));
+    const screenTangent = projectToScreen(dragState.tangent);
+    const projTangent = new THREE.Vector2().subVectors(screenTangent, origin).normalize();
+
+    const drag2D = new THREE.Vector2(dx, -dy);
+    const angle = drag2D.dot(projTangent) * 0.01;
+
+    dragState.pivot.rotation[dragState.rotAxis] = angle;
+    dragState.currentAngle = angle;
+  }
+}
+
+/* 鼠标松开 - 磁吸对齐 */
+function onPointerUp(e) {
+  if (!dragState) return;
+
+  if (!dragState.decided) {
+    dragState = null;
+    controls.enabled = true;
+    return;
+  }
+
+  isAnimating = true;
+
+  // 计算最近的 90 度倍数
+  const current = dragState.currentAngle;
+  const snap = Math.round(current / (Math.PI / 2)) * (Math.PI / 2);
+
+  const pivot = dragState.pivot;
+  const layerCubies = dragState.layerCubies;
+  const rotAxis = dragState.rotAxis;
+  const from = { angle: current };
+
+  TweenManager.create(from)
+    .to({ angle: snap }, SNAP_SPEED)
+    .onUpdate(() => { pivot.rotation[rotAxis] = from.angle; })
+    .onComplete(() => {
+      layerCubies.forEach(c => scene.attach(c));
+      scene.remove(pivot);
+      cleanCoords();
+      isAnimating = false;
+    })
+    .start();
+
+  dragState = null;
+  controls.enabled = true;
+}
+
+renderer.domElement.addEventListener('pointerdown', onPointerDown);
+renderer.domElement.addEventListener('pointermove', onPointerMove);
+renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+/* ============================================================
+   Scramble 打乱
+============================================================ */
+async function scramble() {
+  if (isAnimating) return;
+  const axes = ['x', 'y', 'z'];
+  const layers = [-1, 0, 1];
+  const angles = [Math.PI / 2, -Math.PI / 2];
+
+  for (let i = 0; i < 20; i++) {
+    const axis = axes[Math.floor(Math.random() * 3)];
+    const layer = layers[Math.floor(Math.random() * 3)];
+    const angle = angles[Math.floor(Math.random() * 2)];
+    await rotateLayer(axis, layer, angle, SCRAMBLE_SPEED);
+  }
+}
+
+/* ============================================================
+   Reset 重置
+============================================================ */
+function resetCube() {
+  if (isAnimating) return;
+  createCubies();
+}
+
+document.getElementById('btnScramble').addEventListener('click', scramble);
+document.getElementById('btnReset').addEventListener('click', resetCube);
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ============================================================
+   初始化与渲染循环
+============================================================ */
+createCubies();
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  TweenManager.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+</script>
+</body>
+</html>
